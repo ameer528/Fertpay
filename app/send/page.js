@@ -327,6 +327,7 @@ export default function SendPage() {
               <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a>{' '}
               market price. The USDC-to-{cur.code.toUpperCase()} rate is a CoinGecko estimate until a payout partner gives a firm rate.
             </p>
+            <TestSwap quote={quote} token={token} expired={expired} />
             <div className="notice">
               <strong>Payouts are not live yet.</strong> No licensed payout partner is connected, so this payment can't be sent. Nothing has been charged.
             </div>
