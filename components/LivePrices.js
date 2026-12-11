@@ -1,13 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { fmtNgn } from '../lib/format';
+import { fmtFiat } from '../lib/currencies';
 
 export default function LivePrices() {
   const [prices, setPrices] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch('/api/prices')
+    fetch('/api/prices?currency=ngn')
       .then((r) => r.json())
       .then((j) => (j.error ? setError(j.error) : setPrices(j.prices)))
       .catch(() => setError('Could not load prices.'));
@@ -23,7 +23,7 @@ export default function LivePrices() {
           <div className="row" key={p.mint}>
             <strong>{p.symbol}</strong>
             <span>
-              {fmtNgn(p.ngn)}{' '}
+              {fmtFiat(p.fiat, 'ngn')}{' '}
               {p.change24h != null && (
                 <span className={p.change24h >= 0 ? 'badge ok' : 'badge warn'}>
                   {p.change24h >= 0 ? '+' : ''}
@@ -39,4 +39,4 @@ export default function LivePrices() {
       </p>
     </div>
   );
-        }
+}
