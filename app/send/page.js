@@ -3,21 +3,37 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useWallet } from '@solana/wallet-adapter-react';
 import WalletButton from '../../components/WalletButton';
+import RecipientPicker from '../../components/RecipientPicker';
+import TestSwap from '../../components/TestSwap';
 import { CURRENCIES, fmtFiat } from '../../lib/currencies';
 import { formatUnits } from '../../lib/format';
-import TestSwap from '../../components/TestSwap';
 
-const STEP_NAMES = ['Amount', 'Recipient', 'Pay with', 'Quote'];
+const STEP_NAMES = ['Amount', 'Recipient', 'Pay with', 'Review'];
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
+const PRESETS = { ngn: [5000, 20000, 50000, 100000] };
+const DEFAULT_PRESETS = [50, 100, 500, 1000];
+
+function symbolOf(code) {
+  try {
+    const p = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code.toUpperCase(),
+      currencyDisplay: 'narrowSymbol',
+    }).formatToParts(0).find((x) => x.type === 'currency');
+    return p ? p.value : code.toUpperCase();
+  } catch {
+    return code.toUpperCase();
+  }
+}
 
 function Logo({ src, symbol }) {
-  const box = { width: 28, height: 28, borderRadius: 14, flexShrink: 0 };
+  const box = { width: 30, height: 30, borderRadius: 15, flexShrink: 0 };
   if (src) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={src} alt="" style={{ ...box, objectFit: 'cover' }} />;
   }
   return (
-    <span style={{ ...box, background: '#E2E8F0', color: '#334155', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+    <span style={{ ...box, background: '#232730', color: '#C3CBD8', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
       {String(symbol).slice(0, 2).toUpperCase()}
     </span>
   );
@@ -118,58 +134,75 @@ export default function SendPage() {
   const secondsLeft = quote ? Math.max(0, Math.ceil((quote.validUntil - now) / 1000)) : 0;
   const expired = quote && secondsLeft === 0;
 
+  const back =
+    step === 0 ? (
+      <Link href="/" className="back" aria-label="Back">←</Link>
+    ) : (
+      <button className="back" onClick={() => setStep(step - 1)} aria-label="Back">←</button>
+    );
+
   return (
-    <>
-      <nav className="nav">
-        <Link href="/" className="logo">Fert<span>Pay</span></Link>
-        <WalletButton />
-      </nav>
-      <main className="wrap">
-        <div className="steps">
-          {STEP_NAMES.map((s, i) => <div key={s} className={i <= step ? 'on' : ''} />)}
+    <main className="wrap" style={{ paddingTop: 16 }}>
+      <div className="flowhead">
+        {back}
+        <div>
+          <div className="flowtitle">{STEP_NAMES[step]}</div>
+          <div className="muted">Step {step + 1} of 4</div>
         </div>
-        <p className="muted">Step {step + 1} of 4 · {STEP_NAMES[step]}</p>
+      </div>
+      <div className="steps">
+        {STEP_NAMES.map((s, i) => <div key={s} className={i <= step ? 'on' : ''} />)}
+      </div>
 
-        {step === 0 && (
-          <div className="card">
-            <h2>How much should they receive?</h2>
-            <label htmlFor="cur">Recipient currency</label>
-            <select
-              id="cur"
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              style={{ width: '100%', padding: 14, borderRadius: 12, border: '1px solid #E2E8F0', fontSize: 16 }}
-            >
-              {CURRENCIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code.toUpperCase()} · {c.name} ({c.country})
-                </option>
-              ))}
-            </select>
-            <p>
-              <span className={cur.payout === 'planned' ? 'badge' : 'badge warn'}>
-                {cur.payout === 'planned' ? 'First payout corridor (partner needed)' : 'Live rate only · payout coming soon'}
-              </span>
-            </p>
-            <label htmlFor="amt">Recipient gets ({cur.code.toUpperCase()})</label>
-            <input
-              id="amt"
-              className="big"
-              inputMode="numeric"
-              placeholder="50000"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
-            />
-            {amountOk && <p><strong>{fmtFiat(amt, currency)}</strong></p>}
-            <div className="actions">
-              <button className="btn full" disabled={!amountOk} onClick={() => setStep(1)}>Continue</button>
-            </div>
+      {step === 0 && (
+        <>
+          <div className="pills scroll">
+            {CURRENCIES.map((c) => (
+              <button
+                key={c.code}
+                className={'pill' + (currency === c.code ? ' on' : '')}
+                onClick={() => setCurrency(c.code)}
+              >
+                {c.code.toUpperCase()}
+              </button>
+            ))}
           </div>
-        )}
+          <div className="amountbox">
+            <div className="muted">They receive · {cur.name}</div>
+            <div className="amountline">
+              <span className="sym">{symbolOf(currency)}</span>
+              <input
+                className="amountinput"
+                inputMode="numeric"
+                placeholder="0"
+                value={amount ? Number(amount).toLocaleString('en-US') : ''}
+                onChange={(e) => setAmount(e.target.value.replace(/\D/g, '').slice(0, 12))}
+              />
+            </div>
+            <div className="chips">
+              {(PRESETS[currency] || DEFAULT_PRESETS).map((n) => (
+                <button key={n} className="chip" onClick={() => setAmount(String(n))}>
+                  {n.toLocaleString('en-US')}
+                </button>
+              ))}
+            </div>
+            <span className={cur.payout === 'planned' ? 'badge' : 'badge warn'}>
+              {cur.payout === 'planned' ? `${cur.country} · first payout corridor` : `${cur.country} · live rate only, payout coming soon`}
+            </span>
+          </div>
+          <button className="btn full" disabled={!amountOk} onClick={() => setStep(1)}>Continue</button>
+        </>
+      )}
 
-        {step === 1 && (
-          <div className="card">
-            <h2>Who are you paying?</h2>
+      {step === 1 && (
+        <>
+          <div className="summary">They receive <strong>{fmtFiat(amt, currency)}</strong></div>
+          <div className="card" style={{ marginTop: 0 }}>
+            <RecipientPicker
+              mode="pick"
+              currency={currency}
+              onPick={(r) => { setBank(r.bank); setAccountNumber(r.accountNumber); setAccountName(r.accountName); }}
+            />
             <label htmlFor="bank">Bank name</label>
             <input id="bank" placeholder="e.g. GTBank" value={bank} onChange={(e) => setBank(e.target.value)} />
             <label htmlFor="acct">{isNgn ? 'Account number (10 digits)' : 'Account number or IBAN'}</label>
@@ -182,166 +215,166 @@ export default function SendPage() {
             <label htmlFor="name">Account name</label>
             <input id="name" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
             <p><span className="badge warn">Not verified</span></p>
-            <p className="muted">Bank account lookup needs a payout partner, which isn't connected yet. FertPay will never show "verified" until the bank confirms it. These details stay in your browser and are not saved.</p>
-            <div className="actions">
-              <button className="btn ghost" onClick={() => setStep(0)}>Back</button>
-              <button className="btn" disabled={!recipientOk} onClick={() => setStep(2)}>Continue</button>
-            </div>
+            <RecipientPicker mode="save" currency={currency} current={{ bank, accountNumber, accountName }} valid={recipientOk} />
+            <p className="muted">Bank lookup needs a payout partner, which isn't connected yet. FertPay will never show "verified" until the bank confirms it.</p>
           </div>
-        )}
+          <button className="btn full" disabled={!recipientOk} onClick={() => setStep(2)}>Continue</button>
+        </>
+      )}
 
-        {step === 2 && (
-          <div className="card">
-            <h2>Pay with</h2>
-            {!address && (
-              <>
-                <p className="muted">Connect your Solana wallet. FertPay finds every token you hold and shows which ones can be used. It never asks for your seed phrase.</p>
-                <WalletButton />
-              </>
-            )}
-            {address && (
-              <>
-                {tokensError && <p className="err">{tokensError}</p>}
-                {!tokens && !tokensError && <p className="muted">Scanning your wallet…</p>}
-                {tokens && (
-                  <>
-                    <input
-                      placeholder="Search by name, symbol or token address"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                    {eligible.length === 0 && <p className="muted">No usable tokens found{q ? ' for that search' : ' in this wallet'}.</p>}
-                    {eligible.map((t) => (
-                      <button
-                        key={t.mint}
-                        className={'token' + (mint === t.mint ? ' sel' : '')}
-                        onClick={() => setMint(t.mint)}
-                      >
-                        <div className="row">
+      {step === 2 && (
+        <>
+          <div className="summary">
+            <strong>{fmtFiat(amt, currency)}</strong> to {accountName} · {bank}
+          </div>
+          {!address && (
+            <div className="card" style={{ marginTop: 0 }}>
+              <h2>Connect your wallet</h2>
+              <p className="muted">FertPay finds every token you hold and shows which ones can be used. It never asks for your seed phrase.</p>
+              <WalletButton />
+            </div>
+          )}
+          {address && (
+            <>
+              {tokensError && <p className="err">{tokensError}</p>}
+              {!tokens && !tokensError && <p className="muted">Scanning your wallet…</p>}
+              {tokens && (
+                <>
+                  <input
+                    placeholder="Search by name, symbol or token address"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  {eligible.length === 0 && (
+                    <p className="muted">No usable tokens found{q ? ' for that search' : ' in this wallet'}.</p>
+                  )}
+                  {eligible.map((t) => (
+                    <button
+                      key={t.mint}
+                      className={'token' + (mint === t.mint ? ' sel' : '')}
+                      onClick={() => setMint(t.mint)}
+                    >
+                      <div className="row" style={{ border: 0, padding: 0 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <Logo src={t.image} symbol={t.symbol} />
+                          <strong>{t.symbol} <span className="muted">{t.name}</span></strong>
+                        </span>
+                        <span className="badge ok">Eligible</span>
+                      </div>
+                      <span className="muted">
+                        Balance {formatUnits(t.raw, t.decimals)} · ≈ {fmtFiat(t.valueFiat, currency)}
+                      </span>
+                    </button>
+                  ))}
+                  {unavailable.length > 0 && (
+                    <>
+                      <p className="muted" style={{ marginTop: 18 }}>Not available right now</p>
+                      {unavailable.map((t) => (
+                        <div key={t.mint} className="row">
                           <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <Logo src={t.image} symbol={t.symbol} />
-                            <strong>{t.symbol} <span className="muted">{t.name}</span></strong>
+                            <span>{t.symbol}<br /><span className="muted">{t.reason}</span></span>
                           </span>
-                          <span className="badge ok">Eligible</span>
+                          <span className="badge warn">Unavailable</span>
                         </div>
-                        <span className="muted">
-                          Balance: {formatUnits(t.raw, t.decimals)} · ≈ {fmtFiat(t.valueFiat, currency)}
-                        </span>
-                      </button>
-                    ))}
-                    {unavailable.length > 0 && (
-                      <>
-                        <p className="muted" style={{ marginTop: 16 }}>Not available right now</p>
-                        {unavailable.map((t) => (
-                          <div key={t.mint} className="row">
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                              <Logo src={t.image} symbol={t.symbol} />
-                              <span>{t.symbol}<br /><span className="muted">{t.reason}</span></span>
-                            </span>
-                            <span className="badge warn">Unavailable</span>
-                          </div>
-                        ))}
-                      </>
-                    )}
-                  </>
-                )}
-                {token && (
-                  <div className="card" style={{ margin: '12px 0 0' }}>
-                    <h2>{token.symbol} safety check</h2>
-                    {checkError && <p className="err">{checkError}</p>}
-                    {!check && !checkError && <p className="muted">Checking on-chain data…</p>}
-                    {check && (
-                      <>
-                        {check.checks.map((c) => (
-                          <div className="row" key={c.label}>
-                            <span>{c.label}<br /><span className="muted">{c.detail}</span></span>
-                            <span className={'badge ' + (c.level === 'ok' ? 'ok' : c.level === 'warn' ? 'warn' : '')}>
-                              {c.level === 'ok' ? 'OK' : c.level === 'warn' ? 'Caution' : 'Info'}
-                            </span>
-                          </div>
-                        ))}
-                        <p className="muted">{check.statusText}</p>
-                        <p className="attr">On-chain data by <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a></p>
-                      </>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-            <div className="actions">
-              <button className="btn ghost" onClick={() => setStep(1)}>Back</button>
-              <button className="btn" disabled={!token} onClick={() => setStep(3)}>Get quote</button>
-            </div>
-          </div>
-        )}
-
-        {step === 3 && token && (
-          <div className="card">
-            <h2>Your quote</h2>
-            {quoting && !quote && <p className="muted">Asking Jupiter for the best route…</p>}
-            {quoteError && <p className="err">{quoteError}</p>}
-            <div className="row"><span>Recipient gets</span><strong>{fmtFiat(amt, currency)}</strong></div>
-            <div className="row"><span>Bank</span><span>{bank}</span></div>
-            <div className="row"><span>Account</span><span>{accountName} · ••••{accountNumber.slice(-4)}</span></div>
-            {quote && (
-              <>
-                <div className="row">
-                  <span>You pay</span>
-                  <strong>{formatUnits(quote.inRaw, quote.decimals)} {quote.symbol}</strong>
-                </div>
-                <div className="row">
-                  <span>Swap route</span>
-                  <span>{quote.router === 'direct' ? 'No swap needed' : `Jupiter · ${quote.router}`}</span>
-                </div>
-                <div className="row">
-                  <span>Converted to</span>
-                  <span>{formatUnits(quote.outRaw, 6)} USDC</span>
-                </div>
-                <div className="row">
-                  <span>Swap cost vs market</span>
-                  <span>{quote.swapCostPct.toFixed(2)}%</span>
-                </div>
-                <div className="row">
-                  <span>1 USDC =</span>
-                  <span>{fmtFiat(quote.usdcFiat, currency)}</span>
-                </div>
-                <div className="row"><span>Payout partner fee</span><span className="muted">Not quoted yet</span></div>
-                <div className="row"><span>FertPay fee</span><span className="muted">None yet</span></div>
-                <div className="row"><span>Network fee</span><span className="muted">Shown when you sign</span></div>
-                <div className="row">
-                  <span>Your balance</span>
-                  <span>
-                    {formatUnits(token.raw, token.decimals)}{' '}
-                    {enough != null && (
-                      <span className={enough ? 'badge ok' : 'badge warn'}>{enough ? 'Enough' : 'Not enough'}</span>
-                    )}
-                  </span>
-                </div>
-                <p className="muted">
-                  {expired ? 'This quote has expired.' : `Quote valid for ${secondsLeft}s`}
-                </p>
-              </>
-            )}
-            <p className="attr">
-              Swap quote from Jupiter. "Swap cost vs market" compares Jupiter's real route to the{' '}
-              <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a>{' '}
-              market price. The USDC-to-{cur.code.toUpperCase()} rate is a CoinGecko estimate until a payout partner gives a firm rate.
-            </p>
-            <TestSwap quote={quote} token={token} expired={expired} />
-            <div className="notice">
-              <strong>Payouts are not live yet.</strong> No licensed payout partner is connected, so this payment can't be sent. Nothing has been charged.
-            </div>
-            <div className="actions">
-              <button className="btn ghost" onClick={() => setStep(2)}>Back</button>
-              {(expired || quoteError) ? (
-                <button className="btn" disabled={quoting} onClick={getQuote}>Refresh quote</button>
-              ) : (
-                <button className="btn" disabled>Payouts not live yet</button>
+                      ))}
+                    </>
+                  )}
+                </>
               )}
+              {token && (
+                <div className="card">
+                  <h2>{token.symbol} safety check</h2>
+                  {checkError && <p className="err">{checkError}</p>}
+                  {!check && !checkError && <p className="muted">Checking on-chain data…</p>}
+                  {check && (
+                    <>
+                      {check.checks.map((c) => (
+                        <div className="row" key={c.label}>
+                          <span>{c.label}<br /><span className="muted">{c.detail}</span></span>
+                          <span className={'badge ' + (c.level === 'ok' ? 'ok' : c.level === 'warn' ? 'warn' : '')}>
+                            {c.level === 'ok' ? 'OK' : c.level === 'warn' ? 'Caution' : 'Info'}
+                          </span>
+                        </div>
+                      ))}
+                      <p className="muted">{check.statusText}</p>
+                      <p className="attr">On-chain data by <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a></p>
+                    </>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+          <button className="btn full" style={{ marginTop: 14 }} disabled={!token} onClick={() => setStep(3)}>
+            Get quote
+          </button>
+        </>
+      )}
+
+      {step === 3 && token && (
+        <>
+          <div className="quotehero">
+            <div className="muted">They receive</div>
+            <div className="bignum">{fmtFiat(amt, currency)}</div>
+            <div className="muted">{accountName} · {bank} · ••••{accountNumber.slice(-4)}</div>
+            <div className="dn">↓</div>
+            <div className="muted">You pay</div>
+            <div className="bignum blue">
+              {quote ? `${formatUnits(quote.inRaw, quote.decimals)} ${quote.symbol}` : quoting ? '…' : '—'}
             </div>
           </div>
-        )}
-      </main>
-    </>
+
+          {quote && !expired && <div className="timer"><div style={{ width: (secondsLeft / 30) * 100 + '%' }} /></div>}
+          {quoting && !quote && <p className="muted">Asking Jupiter for the best route…</p>}
+          {quoteError && <p className="err">{quoteError}</p>}
+
+          {quote && (
+            <div className="card">
+              <div className="row">
+                <span>Swap route</span>
+                <span>{quote.router === 'direct' ? 'No swap needed' : `Jupiter · ${quote.router}`}</span>
+              </div>
+              <div className="row"><span>Converted to</span><span>{formatUnits(quote.outRaw, 6)} USDC</span></div>
+              <div className="row"><span>Swap cost vs market</span><span>{quote.swapCostPct.toFixed(2)}%</span></div>
+              <div className="row"><span>1 USDC =</span><span>{fmtFiat(quote.usdcFiat, currency)}</span></div>
+              <div className="row"><span>Payout partner fee</span><span className="muted">Not quoted yet</span></div>
+              <div className="row"><span>FertPay fee</span><span className="muted">None yet</span></div>
+              <div className="row"><span>Network fee</span><span className="muted">Shown when you sign</span></div>
+              <div className="row">
+                <span>Your balance</span>
+                <span>
+                  {formatUnits(token.raw, token.decimals)}{' '}
+                  {enough != null && (
+                    <span className={enough ? 'badge ok' : 'badge warn'}>{enough ? 'Enough' : 'Not enough'}</span>
+                  )}
+                </span>
+              </div>
+              <p className="muted">{expired ? 'This quote has expired. Refresh it.' : `Quote valid for ${secondsLeft}s`}</p>
+              <p className="attr">
+                Swap quote from Jupiter. "Swap cost vs market" compares it to the{' '}
+                <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a>{' '}
+                price. The USDC-to-{cur.code.toUpperCase()} rate is a CoinGecko estimate until a payout partner gives a firm rate.
+              </p>
+            </div>
+          )}
+
+          <TestSwap
+            quote={quote}
+            token={token}
+            expired={expired}
+            recipient={{ bank, accountName, accountNumber }}
+          />
+
+          <div className="notice">
+            <strong>Payouts are not live yet.</strong> No licensed payout partner is connected, so this payment can't be sent. Nothing has been charged.
+          </div>
+          {(expired || quoteError) ? (
+            <button className="btn full" disabled={quoting} onClick={getQuote}>Refresh quote</button>
+          ) : (
+            <button className="btn full" disabled>Payouts not live yet</button>
+          )}
+        </>
+      )}
+    </main>
   );
-                 }
+}
