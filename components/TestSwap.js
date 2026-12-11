@@ -1,8 +1,10 @@
 'use client';
 import { useState } from 'react';
+import Link from 'next/link';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { VersionedTransaction } from '@solana/web3.js';
 import { formatUnits } from '../lib/format';
+import { addHistory, updateHistory } from '../lib/storage';
 
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -13,7 +15,7 @@ const toB64 = (bytes) => {
   return btoa(s);
 };
 
-export default function TestSwap({ quote, token, expired }) {
+export default function TestSwap({ quote, token, expired, recipient }) {
   const { publicKey, signTransaction } = useWallet();
   const [phase, setPhase] = useState('idle'); // idle | checking | ready | signing | confirming | done | failed
   const [order, setOrder] = useState(null);
@@ -62,14 +64,43 @@ export default function TestSwap({ quote, token, expired }) {
       });
       const j = await r.json();
       if (j.error) throw new Error(j.error);
-      if (j.signature) setSignature(j.signature);
-      if (j.status !== 'Success') throw new Error(`Swap failed (code ${j.code}). Nothing was lost.`);
+
+      const ok = j.status === 'Success';
+      if (j.signature) {
+        setSignature(j.signature);
+        addHistory({
+          id: j.signature,
+          signature: j.signature,
+          createdAt: Date.now(),
+          kind: 'swap_test',
+          currency: quote.currency,
+          recipientAmount: quote.recipientAmount,
+          recipient: recipient
+            ? { bank: recipient.bank, accountName: recipient.accountName, last4: String(recipient.accountNumber).slice(-4) }
+            : null,
+          symbol: quote.symbol,
+          mint: token.mint,
+          decimals: quote.decimals,
+          inRaw: j.totalInputAmount || quote.inRaw,
+          outRaw: j.totalOutputAmount || quote.outRaw,
+          status: ok ? 'submitted' : 'failed',
+        });
+      }
+      if (!ok) throw new Error(`Swap failed (code ${j.code}). Nothing was lost.`);
       setResult(j);
+
       // Independent on-chain confirmation.
       for (let i = 0; i < 20; i++) {
         const s = await (await fetch(`/api/tx/status?signature=${j.signature}`)).json();
-        if (s.err) throw new Error('The transaction failed on-chain.');
-        if (s.status === 'confirmed' || s.status === 'finalized') { setChain(s.status); break; }
+        if (s.err) {
+          updateHistory(j.signature, { status: 'failed' });
+          throw new Error('The transaction failed on-chain.');
+        }
+        if (s.status === 'confirmed' || s.status === 'finalized') {
+          setChain(s.status);
+          updateHistory(j.signature, { status: 'confirmed', chain: s.status });
+          break;
+        }
         await sleep(2000);
       }
       setPhase('done');
@@ -139,9 +170,7 @@ export default function TestSwap({ quote, token, expired }) {
           </div>
           {signature && (
             <p>
-              <a href={`https://solscan.io/tx/${signature}`} target="_blank" rel="noopener noreferrer">
-                View transaction on Solscan
-              </a>
+              <Link className="btn full" href={`/history/${signature}`}>View receipt</Link>
             </p>
           )}
           <p className="muted">
