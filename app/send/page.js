@@ -3,11 +3,24 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useWallet } from '@solana/wallet-adapter-react';
 import WalletButton from '../../components/WalletButton';
-import { TOKENS } from '../../lib/tokens';
 import { CURRENCIES, fmtFiat } from '../../lib/currencies';
-import { formatUnits, toNumber } from '../../lib/format';
+import { formatUnits } from '../../lib/format';
 
 const STEP_NAMES = ['Amount', 'Recipient', 'Pay with', 'Quote'];
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
+
+function Logo({ src, symbol }) {
+  const box = { width: 28, height: 28, borderRadius: 14, flexShrink: 0 };
+  if (src) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt="" style={{ ...box, objectFit: 'cover' }} />;
+  }
+  return (
+    <span style={{ ...box, background: '#E2E8F0', color: '#334155', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+      {String(symbol).slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
 
 export default function SendPage() {
   const { publicKey } = useWallet();
@@ -19,10 +32,9 @@ export default function SendPage() {
   const [bank, setBank] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
-  const [prices, setPrices] = useState(null);
-  const [priceError, setPriceError] = useState('');
-  const [balances, setBalances] = useState(null);
-  const [balanceError, setBalanceError] = useState('');
+  const [tokens, setTokens] = useState(null);
+  const [tokensError, setTokensError] = useState('');
+  const [search, setSearch] = useState('');
   const [mint, setMint] = useState(null);
   const [check, setCheck] = useState(null);
   const [checkError, setCheckError] = useState('');
@@ -35,38 +47,20 @@ export default function SendPage() {
   const isNgn = currency === 'ngn';
 
   useEffect(() => {
-    setPrices(null);
-    setPriceError('');
-    let live = true;
-    const load = () =>
-      fetch(`/api/prices?currency=${currency}`)
-        .then((r) => r.json())
-        .then((j) => {
-          if (!live) return;
-          if (j.error) setPriceError(j.error);
-          else { setPrices(j.prices); setPriceError(''); }
-        })
-        .catch(() => live && setPriceError('Could not load prices.'));
-    load();
-    const id = setInterval(load, 60000);
-    return () => { live = false; clearInterval(id); };
-  }, [currency]);
-
-  useEffect(() => {
-    setBalances(null);
-    setBalanceError('');
+    setTokens(null);
+    setTokensError('');
     if (!address) return;
     let live = true;
-    fetch(`/api/wallet/balances?address=${address}`)
+    fetch(`/api/wallet/tokens?address=${address}&currency=${currency}`)
       .then((r) => r.json())
       .then((j) => {
         if (!live) return;
-        if (j.error) setBalanceError(j.error);
-        else setBalances(j.balances);
+        if (j.error) setTokensError(j.error);
+        else setTokens(j.tokens);
       })
-      .catch(() => live && setBalanceError('Could not load wallet balances.'));
+      .catch(() => live && setTokensError('Could not read your wallet.'));
     return () => { live = false; };
-  }, [address]);
+  }, [address, currency]);
 
   useEffect(() => {
     setCheck(null);
@@ -110,9 +104,16 @@ export default function SendPage() {
   const acctOk = isNgn ? /^\d{10}$/.test(accountNumber) : /^[A-Za-z0-9]{6,34}$/.test(accountNumber);
   const recipientOk = bank.trim().length > 1 && acctOk && accountName.trim().length > 1;
 
-  const token = TOKENS.find((t) => t.mint === mint) || null;
-  const bal = token && balances ? balances.find((b) => b.mint === token.mint) : null;
-  const enough = bal && quote ? BigInt(bal.raw) >= BigInt(quote.inRaw) : null;
+  const token = tokens && mint ? tokens.find((t) => t.mint === mint && t.eligible) || null : null;
+  const q = search.trim().toLowerCase();
+  const matches = (t) =>
+    !q || t.symbol.toLowerCase().includes(q) || t.name.toLowerCase().includes(q) || t.mint.toLowerCase() === q;
+  const eligible = tokens ? tokens.filter((t) => t.eligible && matches(t)) : [];
+  const unavailable = tokens ? tokens.filter((t) => !t.eligible && matches(t)) : [];
+
+  // Keep a little SOL back for network fees.
+  const reserve = token && token.mint === SOL_MINT ? BigInt(10000000) : BigInt(0);
+  const enough = token && quote ? BigInt(token.raw) - reserve >= BigInt(quote.inRaw) : null;
   const secondsLeft = quote ? Math.max(0, Math.ceil((quote.validUntil - now) / 1000)) : 0;
   const expired = quote && secondsLeft === 0;
 
@@ -193,35 +194,56 @@ export default function SendPage() {
             <h2>Pay with</h2>
             {!address && (
               <>
-                <p className="muted">Connect your Solana wallet to see what you can pay with. FertPay never asks for your seed phrase.</p>
+                <p className="muted">Connect your Solana wallet. FertPay finds every token you hold and shows which ones can be used. It never asks for your seed phrase.</p>
                 <WalletButton />
               </>
             )}
             {address && (
               <>
-                {priceError && <p className="err">{priceError}</p>}
-                {balanceError && <p className="err">{balanceError}</p>}
-                {!balances && !balanceError && <p className="muted">Reading your wallet…</p>}
-                {TOKENS.map((t) => {
-                  const b = balances ? balances.find((x) => x.mint === t.mint) : null;
-                  const p = prices ? prices.find((x) => x.mint === t.mint) : null;
-                  const value = b && p && p.fiat ? toNumber(b.raw, b.decimals) * p.fiat : null;
-                  return (
-                    <button
-                      key={t.mint}
-                      className={'token' + (mint === t.mint ? ' sel' : '')}
-                      onClick={() => setMint(t.mint)}
-                    >
-                      <div className="row">
-                        <strong>{t.symbol} <span className="muted">{t.name}</span></strong>
-                        <span className="badge ok">Eligible</span>
-                      </div>
-                      <span className="muted">
-                        Balance: {b ? formatUnits(b.raw, b.decimals) : '—'} · ≈ {fmtFiat(value, currency)}
-                      </span>
-                    </button>
-                  );
-                })}
+                {tokensError && <p className="err">{tokensError}</p>}
+                {!tokens && !tokensError && <p className="muted">Scanning your wallet…</p>}
+                {tokens && (
+                  <>
+                    <input
+                      placeholder="Search by name, symbol or token address"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                    {eligible.length === 0 && <p className="muted">No usable tokens found{q ? ' for that search' : ' in this wallet'}.</p>}
+                    {eligible.map((t) => (
+                      <button
+                        key={t.mint}
+                        className={'token' + (mint === t.mint ? ' sel' : '')}
+                        onClick={() => setMint(t.mint)}
+                      >
+                        <div className="row">
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <Logo src={t.image} symbol={t.symbol} />
+                            <strong>{t.symbol} <span className="muted">{t.name}</span></strong>
+                          </span>
+                          <span className="badge ok">Eligible</span>
+                        </div>
+                        <span className="muted">
+                          Balance: {formatUnits(t.raw, t.decimals)} · ≈ {fmtFiat(t.valueFiat, currency)}
+                        </span>
+                      </button>
+                    ))}
+                    {unavailable.length > 0 && (
+                      <>
+                        <p className="muted" style={{ marginTop: 16 }}>Not available right now</p>
+                        {unavailable.map((t) => (
+                          <div key={t.mint} className="row">
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <Logo src={t.image} symbol={t.symbol} />
+                              <span>{t.symbol}<br /><span className="muted">{t.reason}</span></span>
+                            </span>
+                            <span className="badge warn">Unavailable</span>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </>
+                )}
                 {token && (
                   <div className="card" style={{ margin: '12px 0 0' }}>
                     <h2>{token.symbol} safety check</h2>
@@ -237,6 +259,7 @@ export default function SendPage() {
                             </span>
                           </div>
                         ))}
+                        <p className="muted">{check.statusText}</p>
                         <p className="attr">On-chain data by <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a></p>
                       </>
                     )}
@@ -263,7 +286,7 @@ export default function SendPage() {
               <>
                 <div className="row">
                   <span>You pay</span>
-                  <strong>{formatUnits(quote.inRaw, token.decimals)} {token.symbol}</strong>
+                  <strong>{formatUnits(quote.inRaw, quote.decimals)} {quote.symbol}</strong>
                 </div>
                 <div className="row">
                   <span>Swap route</span>
@@ -287,7 +310,7 @@ export default function SendPage() {
                 <div className="row">
                   <span>Your balance</span>
                   <span>
-                    {bal ? formatUnits(bal.raw, bal.decimals) : '—'}{' '}
+                    {formatUnits(token.raw, token.decimals)}{' '}
                     {enough != null && (
                       <span className={enough ? 'badge ok' : 'badge warn'}>{enough ? 'Enough' : 'Not enough'}</span>
                     )}
@@ -319,4 +342,4 @@ export default function SendPage() {
       </main>
     </>
   );
-    }
+                 }
