@@ -6,6 +6,8 @@ import WalletButton from '../../components/WalletButton';
 import RecipientPicker from '../../components/RecipientPicker';
 import TestSwap from '../../components/TestSwap';
 import PayoutFlow from '../../components/PayoutFlow';
+import IntlFields from '../../components/IntlFields';
+import { isIntl, validateIntl, emptyIntl } from '../../lib/payout/intl';
 import { CURRENCIES, fmtFiat } from '../../lib/currencies';
 import { formatUnits } from '../../lib/format';
 
@@ -52,6 +54,7 @@ export default function SendPage() {
   const [banks, setBanks] = useState([]);
   const [banksError, setBanksError] = useState('');
   const [payCfg, setPayCfg] = useState({ live: false, currencies: [], treasury: null, maxUsd: 0 });
+  const [intl, setIntl] = useState(emptyIntl('usd'));
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
   const [tokens, setTokens] = useState(null);
@@ -68,6 +71,7 @@ export default function SendPage() {
   const cur = CURRENCIES.find((c) => c.code === currency);
   const isNgn = currency === 'ngn';
   const payoutLive = payCfg.live && payCfg.currencies.includes(currency);
+  const intlMode = payoutLive && isIntl(currency);
 
   useEffect(() => {
     fetch('/api/payout/config').then((r) => r.json()).then(setPayCfg).catch(() => {});
@@ -77,7 +81,7 @@ export default function SendPage() {
     setBanks([]);
     setBanksError('');
     setBankCode('');
-    if (!payoutLive) return;
+    if (!payoutLive || isIntl(currency)) return;
     let live = true;
     fetch(`/api/payout/banks?currency=${currency}`)
       .then((r) => r.json())
@@ -89,6 +93,8 @@ export default function SendPage() {
       .catch(() => live && setBanksError('Could not load the bank list.'));
     return () => { live = false; };
   }, [currency, payoutLive]);
+
+  useEffect(() => { setIntl(emptyIntl(currency)); }, [currency]);
 
   useEffect(() => {
     setTokens(null);
@@ -146,7 +152,10 @@ export default function SendPage() {
   const amt = /^\d+$/.test(amount) ? Number(amount) : 0;
   const amountOk = amt > 0;
   const acctOk = isNgn ? /^\d{10}$/.test(accountNumber) : /^[A-Za-z0-9]{6,34}$/.test(accountNumber);
-  const recipientOk = bank.trim().length > 1 && acctOk && accountName.trim().length > 1 && (!payoutLive || !!bankCode);
+  const intlProblem = intlMode ? validateIntl(currency, { ...intl, bankName: bank, accountNumber }) : '';
+  const recipientOk =
+    bank.trim().length > 1 && acctOk && accountName.trim().length > 1 &&
+    (!payoutLive || (isIntl(currency) ? !intlProblem : !!bankCode));
 
   const token = tokens && mint ? tokens.find((t) => t.mint === mint && t.eligible) || null : null;
   const q = search.trim().toLowerCase();
@@ -237,7 +246,7 @@ export default function SendPage() {
               }}
             />
             <label htmlFor="bank">Bank name</label>
-            {payoutLive ? (
+            {payoutLive && !isIntl(currency) ? (
               <>
                 <select
                   id="bank"
@@ -265,6 +274,8 @@ export default function SendPage() {
             />
             <label htmlFor="name">Account name</label>
             <input id="name" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
+            {intlMode && <IntlFields currency={currency} value={intl} onChange={setIntl} />}
+            {intlMode && accountNumber && intlProblem && <p className="err">{intlProblem}</p>}
             <p><span className="badge warn">Not verified</span></p>
             <RecipientPicker mode="save" currency={currency} current={{ bank, accountNumber, accountName }} valid={recipientOk} />
             <p className="muted">{payoutLive ? "FertPay can't check the account name with the bank for this country. Double-check it before paying." : "Bank lookup needs a payout partner, which isn't connected yet. FertPay will never show \"verified\" until the bank confirms it."}</p>
@@ -368,7 +379,7 @@ export default function SendPage() {
           token={token}
           currency={currency}
           amount={amt}
-          recipient={{ bank, bankCode, accountNumber, accountName }}
+          recipient={{ bank, bankCode, accountNumber, accountName, intl: intlMode ? { ...intl, bankName: bank } : null }}
           treasury={payCfg.treasury}
         />
       )}
@@ -439,4 +450,4 @@ export default function SendPage() {
       )}
     </main>
   );
-        }
+  }
