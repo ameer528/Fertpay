@@ -5,6 +5,7 @@ import { useWallet } from '@solana/wallet-adapter-react';
 import WalletButton from '../../components/WalletButton';
 import { CURRENCIES, fmtFiat } from '../../lib/currencies';
 import { formatUnits } from '../../lib/format';
+import TestSwap from '../../components/TestSwap';
 
 const STEP_NAMES = ['Amount', 'Recipient', 'Pay with', 'Quote'];
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
