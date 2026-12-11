@@ -52,7 +52,8 @@ export default function PayoutFlow({ token, currency, amount, recipient, treasur
         currency,
         amount,
         wallet,
-        bankCode: recipient.bankCode,
+        bankCode: recipient.bankCode || 'INTL',
+        intl: recipient.intl || undefined,
         bankName: recipient.bank,
         accountNumber: recipient.accountNumber,
         accountName: recipient.accountName,
@@ -258,4 +259,4 @@ export default function PayoutFlow({ token, currency, amount, recipient, treasur
       )}
     </div>
   );
-    }
+           }
