@@ -5,6 +5,7 @@ import { useWallet } from '@solana/wallet-adapter-react';
 import WalletButton from '../../components/WalletButton';
 import RecipientPicker from '../../components/RecipientPicker';
 import TestSwap from '../../components/TestSwap';
+import PayoutFlow from '../../components/PayoutFlow';
 import { CURRENCIES, fmtFiat } from '../../lib/currencies';
 import { formatUnits } from '../../lib/format';
 
@@ -47,6 +48,10 @@ export default function SendPage() {
   const [currency, setCurrency] = useState('ngn');
   const [amount, setAmount] = useState('');
   const [bank, setBank] = useState('');
+  const [bankCode, setBankCode] = useState('');
+  const [banks, setBanks] = useState([]);
+  const [banksError, setBanksError] = useState('');
+  const [payCfg, setPayCfg] = useState({ live: false, currencies: [], treasury: null, maxUsd: 0 });
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
   const [tokens, setTokens] = useState(null);
@@ -62,6 +67,28 @@ export default function SendPage() {
 
   const cur = CURRENCIES.find((c) => c.code === currency);
   const isNgn = currency === 'ngn';
+  const payoutLive = payCfg.live && payCfg.currencies.includes(currency);
+
+  useEffect(() => {
+    fetch('/api/payout/config').then((r) => r.json()).then(setPayCfg).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setBanks([]);
+    setBanksError('');
+    setBankCode('');
+    if (!payoutLive) return;
+    let live = true;
+    fetch(`/api/payout/banks?currency=${currency}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (!live) return;
+        if (j.error) setBanksError(j.error);
+        else setBanks(j.banks);
+      })
+      .catch(() => live && setBanksError('Could not load the bank list.'));
+    return () => { live = false; };
+  }, [currency, payoutLive]);
 
   useEffect(() => {
     setTokens(null);
@@ -109,7 +136,7 @@ export default function SendPage() {
   }
 
   useEffect(() => {
-    if (step !== 3 || !mint) return;
+    if (step !== 3 || !mint || payoutLive) return;
     setQuote(null);
     getQuote();
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -119,7 +146,7 @@ export default function SendPage() {
   const amt = /^\d+$/.test(amount) ? Number(amount) : 0;
   const amountOk = amt > 0;
   const acctOk = isNgn ? /^\d{10}$/.test(accountNumber) : /^[A-Za-z0-9]{6,34}$/.test(accountNumber);
-  const recipientOk = bank.trim().length > 1 && acctOk && accountName.trim().length > 1;
+  const recipientOk = bank.trim().length > 1 && acctOk && accountName.trim().length > 1 && (!payoutLive || !!bankCode);
 
   const token = tokens && mint ? tokens.find((t) => t.mint === mint && t.eligible) || null : null;
   const q = search.trim().toLowerCase();
@@ -186,8 +213,10 @@ export default function SendPage() {
                 </button>
               ))}
             </div>
-            <span className={cur.payout === 'planned' ? 'badge' : 'badge warn'}>
-              {cur.payout === 'planned' ? `${cur.country} · first payout corridor` : `${cur.country} · live rate only, payout coming soon`}
+            <span className={payoutLive ? 'badge ok' : cur.payout === 'planned' ? 'badge' : 'badge warn'}>
+              {payoutLive
+                ? `${cur.country} · bank payouts live (limit about $${payCfg.maxUsd})`
+                : cur.payout === 'planned' ? `${cur.country} · first payout corridor` : `${cur.country} · live rate only, payout coming soon`}
             </span>
           </div>
           <button className="btn full" disabled={!amountOk} onClick={() => setStep(1)}>Continue</button>
@@ -201,10 +230,32 @@ export default function SendPage() {
             <RecipientPicker
               mode="pick"
               currency={currency}
-              onPick={(r) => { setBank(r.bank); setAccountNumber(r.accountNumber); setAccountName(r.accountName); }}
+              onPick={(r) => {
+                setBank(r.bank); setAccountNumber(r.accountNumber); setAccountName(r.accountName);
+                const m = banks.find((b) => b.name.toLowerCase() === String(r.bank).toLowerCase());
+                setBankCode(m ? m.code : '');
+              }}
             />
             <label htmlFor="bank">Bank name</label>
-            <input id="bank" placeholder="e.g. GTBank" value={bank} onChange={(e) => setBank(e.target.value)} />
+            {payoutLive ? (
+              <>
+                <select
+                  id="bank"
+                  value={bankCode}
+                  onChange={(e) => {
+                    const b = banks.find((x) => x.code === e.target.value);
+                    setBankCode(b ? b.code : '');
+                    setBank(b ? b.name : '');
+                  }}
+                >
+                  <option value="">{banks.length ? 'Choose a bank' : 'Loading banks…'}</option>
+                  {banks.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+                </select>
+                {banksError && <p className="err">{banksError}</p>}
+              </>
+            ) : (
+              <input id="bank" placeholder="e.g. GTBank" value={bank} onChange={(e) => setBank(e.target.value)} />
+            )}
             <label htmlFor="acct">{isNgn ? 'Account number (10 digits)' : 'Account number or IBAN'}</label>
             <input
               id="acct"
@@ -216,7 +267,7 @@ export default function SendPage() {
             <input id="name" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
             <p><span className="badge warn">Not verified</span></p>
             <RecipientPicker mode="save" currency={currency} current={{ bank, accountNumber, accountName }} valid={recipientOk} />
-            <p className="muted">Bank lookup needs a payout partner, which isn't connected yet. FertPay will never show "verified" until the bank confirms it.</p>
+            <p className="muted">{payoutLive ? "FertPay can't check the account name with the bank for this country. Double-check it before paying." : "Bank lookup needs a payout partner, which isn't connected yet. FertPay will never show \"verified\" until the bank confirms it."}</p>
           </div>
           <button className="btn full" disabled={!recipientOk} onClick={() => setStep(2)}>Continue</button>
         </>
@@ -311,7 +362,18 @@ export default function SendPage() {
         </>
       )}
 
-      {step === 3 && token && (
+      {step === 3 && token && payoutLive && (
+        <PayoutFlow
+          key={token.mint + currency + amount}
+          token={token}
+          currency={currency}
+          amount={amt}
+          recipient={{ bank, bankCode, accountNumber, accountName }}
+          treasury={payCfg.treasury}
+        />
+      )}
+
+      {step === 3 && token && !payoutLive && (
         <>
           <div className="quotehero">
             <div className="muted">They receive</div>
@@ -377,4 +439,4 @@ export default function SendPage() {
       )}
     </main>
   );
-}
+        }
