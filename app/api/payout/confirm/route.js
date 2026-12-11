@@ -52,6 +52,7 @@ export async function POST(req) {
         bankCode: order.recipient.bankCode,
         accountNumber: order.recipient.accountNumber,
         accountName: order.recipient.accountName,
+        intl: order.recipient.intl,
       });
       order.transferId = t.id;
       order.transferStatus = t.status;
@@ -79,4 +80,4 @@ function publicView(o) {
     depositSignature: o.depositSignature || null,
     problem: o.status === 'refund_needed' ? (o.error || 'The payout was refused.') : null,
   };
-                                                         }
+}
