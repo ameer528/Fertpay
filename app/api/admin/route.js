@@ -65,12 +65,16 @@ export async function POST(req) {
   if ((process.env.ADMIN_PASSWORD || '').length < 12) {
     return NextResponse.json({ error: 'Set ADMIN_PASSWORD in Vercel first (at least 12 characters).' }, { status: 503 });
   }
-  if (!(await setOnce('adminthrottle', '1', 1))) {
-    return NextResponse.json({ error: 'Too many tries. Wait a second.' }, { status: 429 });
+  if (!(process.env.UPSTASH_REDIS_REST_URL || '').trim() || !(process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()) {
+    return NextResponse.json({ error: 'The database is not connected. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in Vercel, then redeploy.' }, { status: 503 });
   }
-  if (!passwordOk(b.password)) return NextResponse.json({ error: 'Wrong password.' }, { status: 401 });
 
   try {
+    if (!(await setOnce('adminthrottle', '1', 1))) {
+      return NextResponse.json({ error: 'Too many tries. Wait a second.' }, { status: 429 });
+    }
+    if (!passwordOk(b.password)) return NextResponse.json({ error: 'Wrong password.' }, { status: 401 });
+
     if (b.action === 'list') {
       const keys = await listOrderKeys();
       const orders = (await getManyJson(keys)).filter(Boolean).sort((x, y) => y.createdAt - x.createdAt).slice(0, 100);
@@ -123,4 +127,4 @@ export async function POST(req) {
   } catch (e) {
     return NextResponse.json({ error: e.message }, { status: 502 });
   }
-      }
+        }
