@@ -12,7 +12,7 @@ export async function POST(req) {
   if (!ref.startsWith('fp_') || !d.id) return NextResponse.json({ ok: true });
 
   try {
-    const id = ref.slice(3);
+    const id = ref.slice(3, 39); // the order id is always 36 characters
     const o = await getJson('order:' + id);
     if (!o || o.status !== 'processing') return NextResponse.json({ ok: true });
     const t = await getTransfer(d.id);
